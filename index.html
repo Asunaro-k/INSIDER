@@ -1,0 +1,1992 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>INSIDER（インサイダー・ゲーム）| パーティ推理ゲーム</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- PeerJS for Serverless P2P Multiplayer -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+
+  <style>
+    :root {
+      --bg-deep: #0b0f19;
+      --bg-card: #131a2a;
+      --accent-crimson: #e11d48;
+      --accent-gold: #f59e0b;
+      --accent-emerald: #10b981;
+    }
+
+    html, body {
+      min-height: 100vh;
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg-deep);
+      color: #f1f5f9;
+      font-family: 'Noto Sans JP', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    @supports (min-height: 100dvh) {
+      html, body {
+        min-height: 100dvh;
+      }
+    }
+
+    body {
+      background-image:
+        radial-gradient(circle at 15% 15%, rgba(225, 29, 72, 0.14) 0%, transparent 45%),
+        radial-gradient(circle at 85% 80%, rgba(245, 158, 11, 0.10) 0%, transparent 45%),
+        radial-gradient(#1e293b 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 24px 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .font-cinzel {
+      font-family: 'Cinzel', serif;
+    }
+
+    /* ミステリアスなカード質感 */
+    .glass-panel {
+      background: linear-gradient(160deg, rgba(23, 32, 51, 0.94), rgba(15, 21, 35, 0.96));
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: 0 14px 34px -8px rgba(0, 0, 0, 0.65);
+    }
+
+    /* 役職カードのグロー演出 */
+    .role-master {
+      background: linear-gradient(145deg, #271c0c, #17120b);
+      border: 2px solid #f59e0b;
+      box-shadow: 0 0 28px rgba(245, 158, 11, 0.28);
+    }
+
+    .role-insider {
+      background: linear-gradient(145deg, #2d0d16, #18090e);
+      border: 2px solid #e11d48;
+      box-shadow: 0 0 32px rgba(225, 29, 72, 0.35);
+    }
+
+    .role-common {
+      background: linear-gradient(145deg, #0d2420, #091715);
+      border: 2px solid #10b981;
+      box-shadow: 0 0 26px rgba(16, 185, 129, 0.25);
+    }
+
+    /* アニメーション */
+    @keyframes revealFlip {
+      0% { transform: scale(0.92) rotateY(18deg); opacity: 0; }
+      100% { transform: scale(1) rotateY(0deg); opacity: 1; }
+    }
+    .reveal-anim {
+      animation: revealFlip 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes pulseUrgent {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.04); }
+    }
+    .timer-urgent {
+      color: #fb7185 !important;
+      animation: pulseUrgent 0.8s infinite ease-in-out;
+    }
+
+    @keyframes toastIn {
+      0% { transform: translateY(14px); opacity: 0; }
+      100% { transform: translateY(0); opacity: 1; }
+    }
+    .toast-anim {
+      animation: toastIn 0.25s ease-out forwards;
+    }
+
+    /* カスタムスクロールバー */
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.3); border-radius: 9999px; }
+  </style>
+</head>
+<body>
+
+  <!-- ==================== ヘッダー ==================== -->
+  <header class="w-full bg-[#090d16]/90 backdrop-blur-md border-b border-white/10 sticky top-0 z-30 shrink-0">
+    <div class="max-w-2xl mx-auto px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-2.5 cursor-pointer" onclick="app.confirmExitToHome()">
+        <div class="w-9 h-9 rounded-xl bg-rose-600/20 border border-rose-500/50 flex items-center justify-center shadow-inner">
+          <!-- 瞳・インサイダーロゴSVG -->
+          <svg class="w-5 h-5 text-rose-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
+            <circle cx="12" cy="12" r="3" fill="currentColor"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="font-cinzel text-lg sm:text-xl font-black tracking-widest text-white leading-none">
+            INSIDER
+          </h1>
+          <p class="text-[10px] text-slate-400 tracking-wider mt-0.5">インサイダー・パーティ推理</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="app.openRulesModal()" class="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/15 active:scale-95 border border-white/15 text-xs font-bold text-slate-200 flex items-center gap-1 transition cursor-pointer">
+          <span>📖</span>
+          <span>ルール</span>
+        </button>
+        <button type="button" id="soundBtn" onclick="app.toggleSound()" class="p-2 rounded-xl bg-white/5 hover:bg-white/15 active:scale-95 border border-white/15 text-sm leading-none transition cursor-pointer" title="効果音 ON/OFF">
+          <span id="soundIcon">🔊</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== メインコンテンツ ==================== -->
+  <main class="flex-1 w-full max-w-2xl mx-auto px-4 py-5 flex flex-col justify-center">
+
+    <!-- ==================== 1. タイトル・モード選択画面 ==================== -->
+    <section id="homeScreen" class="space-y-5 my-auto">
+      <div class="glass-panel rounded-3xl p-6 text-center space-y-3 relative overflow-hidden">
+        <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-bold">
+          <span>🕵️ 3〜8人対応・飲み会＆通話ゲーム</span>
+        </div>
+        <h2 class="text-2xl sm:text-3xl font-black text-white tracking-tight">
+          正解を導く<span class="text-rose-500">黒幕</span>を暴け！
+        </h2>
+        <p class="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-md mx-auto">
+          全員で質問をして「お題」を当てよう！ただし1人だけ<span class="text-rose-400 font-bold">最初から答えを知っている「インサイダー」</span>が紛れています。正体がバレずにお題へ誘導せよ！
+        </p>
+      </div>
+
+      <!-- 2つのプレイモード -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <!-- モードA：各自のスマホで通信対戦 -->
+        <div class="glass-panel rounded-3xl p-5 flex flex-col justify-between space-y-4 border-t-2 border-t-rose-500/60">
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-2xl">📱</span>
+              <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300">おすすめ・各自の端末で</span>
+            </div>
+            <h3 class="text-lg font-black text-white">みんなで通信プレイ</h3>
+            <p class="text-xs text-slate-400 leading-relaxed">
+              ホストが部屋を作り、招待URLをLINEや通話で共有。各自のスマホに役職とお題が秘密配信されます！
+            </p>
+          </div>
+
+          <div class="space-y-2.5 pt-1">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-400 mb-1">あなたのニックネーム</label>
+              <input id="myNicknameInput" type="text" maxlength="10" placeholder="例：たろう"
+                class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-900/90 border border-slate-700 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-rose-500" />
+            </div>
+
+            <button type="button" onclick="app.createOnlineRoom()" class="w-full py-3 rounded-2xl bg-gradient-to-r from-rose-600 to-rose-500 hover:from-rose-500 hover:to-rose-400 active:scale-[0.98] text-white font-black text-sm shadow-lg shadow-rose-950/50 transition cursor-pointer">
+              🏠 部屋を作成する（ホスト）
+            </button>
+
+            <div class="flex gap-2 pt-1">
+              <input id="joinRoomInput" type="text" maxlength="12" placeholder="ルームID (5桁)"
+                class="flex-1 min-w-0 px-3.5 py-2.5 rounded-2xl bg-slate-900/90 border border-slate-700 text-sm font-mono uppercase text-white placeholder-slate-500 focus:outline-none focus:border-amber-500" />
+              <button type="button" onclick="app.joinOnlineRoom()" class="px-4 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-black text-sm transition shrink-0 cursor-pointer">
+                参加
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- モードB：スマホ1台を回して遊ぶ -->
+        <div class="glass-panel rounded-3xl p-5 flex flex-col justify-between space-y-4 border-t-2 border-t-emerald-500/60">
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-2xl">🍻</span>
+              <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">通信不要・オフラインOK</span>
+            </div>
+            <h3 class="text-lg font-black text-white">スマホ1台で回しプレイ</h3>
+            <p class="text-xs text-slate-400 leading-relaxed">
+              電波が弱い居酒屋やキャンプでもOK！1台のスマホを順番に手渡して役職確認・質問・投票を行います。
+            </p>
+          </div>
+
+          <div class="pt-2">
+            <button type="button" onclick="app.setupPassAndPlay()" class="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white font-black text-sm shadow-lg shadow-emerald-950/50 transition cursor-pointer">
+              👥 1台でゲーム設定へ進む
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 2. ロビー・ゲーム設定画面 ==================== -->
+    <section id="lobbyScreen" class="hidden space-y-4 my-auto">
+      <!-- オンライン招待カード（オンラインモード時のみ表示） -->
+      <div id="onlineInviteCard" class="hidden glass-panel rounded-3xl p-5 border border-rose-500/40 space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="inline-flex items-center gap-1.5 text-xs font-bold text-rose-300">
+            <span class="w-2 h-2 rounded-full bg-rose-500 animate-ping"></span>
+            <span id="lobbyConnStatus">ルーム待機中</span>
+          </span>
+          <span class="text-xs font-mono text-slate-400">ID: <b id="lobbyRoomIdText" class="text-amber-400 text-base">-----</b></span>
+        </div>
+
+        <div id="hostInviteControls" class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="app.copyRoomId()" class="py-2.5 px-3 rounded-2xl bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-600 text-xs font-bold text-white transition cursor-pointer">
+            📋 IDをコピー
+          </button>
+          <button type="button" onclick="app.copyShareUrl()" class="py-2.5 px-3 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-xs font-black text-slate-950 transition cursor-pointer">
+            🔗 招待URLを共有
+          </button>
+        </div>
+      </div>
+
+      <!-- プレイヤー一覧 / 人数設定 -->
+      <div class="glass-panel rounded-3xl p-5 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="font-black text-base text-white flex items-center gap-2">
+            <span>👥 参加プレイヤー</span>
+            <span id="playerCountBadge" class="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 text-xs font-mono">4人</span>
+          </h3>
+
+          <!-- パス＆プレイ用の人数増減ボタン -->
+          <div id="passPlayerCountControls" class="hidden flex items-center gap-2">
+            <button type="button" onclick="app.changePassPlayerCount(-1)" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-black text-base active:scale-90 transition cursor-pointer">−</button>
+            <span id="passCountLabel" class="text-sm font-black w-8 text-center">4人</span>
+            <button type="button" onclick="app.changePassPlayerCount(1)" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-black text-base active:scale-90 transition cursor-pointer">＋</button>
+          </div>
+        </div>
+
+        <p id="playerListHint" class="text-[11px] text-slate-400">
+          3〜8人でプレイできます（マスター1人・インサイダー1人・庶民残り全員）
+        </p>
+
+        <div id="playerListContainer" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <!-- JSでプレイヤー枠を生成 -->
+        </div>
+      </div>
+
+      <!-- ゲームルール・お題設定（ホストまたはパス＆プレイ時に操作可能） -->
+      <div id="gameSettingsPanel" class="glass-panel rounded-3xl p-5 space-y-4">
+        <h3 class="font-black text-base text-white">⚙️ ルール・お題設定</h3>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <!-- お題ジャンル -->
+          <div>
+            <label class="block text-[11px] font-bold text-slate-400 mb-1">お題ジャンル</label>
+            <select id="categorySelect" onchange="app.onSettingChanged()" class="w-full px-3 py-2.5 rounded-2xl bg-slate-900 border border-slate-700 text-xs sm:text-sm font-bold text-white focus:outline-none focus:border-amber-500">
+              <option value="all">🎲 すべてランダム (160語+)</option>
+              <option value="food">🍔 食べ物・飲み物</option>
+              <option value="place">🎡 場所・施設・観光</option>
+              <option value="item">🎒 日常・モノ・家電</option>
+              <option value="culture">🎬 エンタメ・趣味・スポーツ</option>
+              <option value="nature">🦁 生き物・自然・宇宙</option>
+              <option value="hard">🧠 少し難しい・概念</option>
+            </select>
+          </div>
+
+          <!-- 質問フェーズ時間 -->
+          <div>
+            <label class="block text-[11px] font-bold text-slate-400 mb-1">質問フェーズ時間</label>
+            <select id="questionTimeSelect" onchange="app.onSettingChanged()" class="w-full px-3 py-2.5 rounded-2xl bg-slate-900 border border-slate-700 text-xs sm:text-sm font-bold text-white focus:outline-none focus:border-amber-500">
+              <option value="180">⏱ 3分（サクッと）</option>
+              <option value="300" selected>⏱ 5分（標準ルール）</option>
+              <option value="420">⏱ 7分（じっくり）</option>
+            </select>
+          </div>
+
+          <!-- 議論フェーズ時間 -->
+          <div>
+            <label class="block text-[11px] font-bold text-slate-400 mb-1">議論フェーズ時間</label>
+            <select id="discussTimeSelect" onchange="app.onSettingChanged()" class="w-full px-3 py-2.5 rounded-2xl bg-slate-900 border border-slate-700 text-xs sm:text-sm font-bold text-white focus:outline-none focus:border-amber-500">
+              <option value="remaining">⏳ 質問の残り時間と同じ</option>
+              <option value="120">🗣 固定 2分</option>
+              <option value="180" selected>🗣 固定 3分（おすすめ）</option>
+              <option value="300">🗣 固定 5分</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- カスタムお題（任意） -->
+        <div>
+          <label class="block text-[11px] font-bold text-slate-400 mb-1">✨ カスタムお題（空欄ならジャンルから自動出題）</label>
+          <input id="customTopicInput" type="text" maxlength="24" placeholder="例：幹事の田中さん、二郎系ラーメン..."
+            class="w-full px-3.5 py-2 rounded-2xl bg-slate-900 border border-slate-700 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-500" />
+        </div>
+      </div>
+
+      <!-- ゲスト待機メッセージ（オンラインのゲスト側のみ） -->
+      <div id="guestWaitingBanner" class="hidden glass-panel rounded-2xl p-4 text-center border border-amber-500/30">
+        <p class="text-xs sm:text-sm font-bold text-amber-300 animate-pulse">
+          ホストが設定を選んでゲームを開始するのを待っています...
+        </p>
+      </div>
+
+      <!-- アクションボタン -->
+      <div class="flex gap-3">
+        <button type="button" onclick="app.leaveLobby()" class="px-5 py-3.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-sm transition cursor-pointer">
+          戻る
+        </button>
+        <button type="button" id="startGameBtn" onclick="app.startGame()" class="flex-1 py-3.5 rounded-2xl bg-gradient-to-r from-rose-600 via-rose-500 to-amber-500 hover:brightness-110 active:scale-[0.98] text-white font-black text-base shadow-xl transition cursor-pointer">
+          🎭 役職を配ってゲーム開始！
+        </button>
+      </div>
+    </section>
+
+    <!-- ==================== 3. 役職＆お題確認フェーズ ==================== -->
+    <section id="rolePhaseScreen" class="hidden space-y-5 my-auto text-center">
+      <div class="space-y-1">
+        <span class="px-3 py-1 rounded-full bg-white/10 text-xs font-bold text-amber-300">PHASE 1 : 役職とお題の確認</span>
+        <h2 id="roleCheckPlayerTitle" class="text-2xl font-black text-white mt-2">
+          あなたの役職を確認してください
+        </h2>
+        <p id="roleCheckSubHint" class="text-xs text-slate-400">
+          周りの人に画面を見られないよう注意してください
+        </p>
+      </div>
+
+      <!-- タップしてめくる前のカバーカード -->
+      <div id="roleCoverCard" class="glass-panel rounded-3xl p-8 sm:p-10 space-y-6 border-2 border-dashed border-slate-600">
+        <div class="w-20 h-20 mx-auto rounded-3xl bg-slate-800/90 border border-slate-600 flex items-center justify-center text-4xl shadow-inner">
+          🙈
+        </div>
+        <div class="space-y-1">
+          <p id="coverTargetName" class="text-xl font-black text-amber-300">プレイヤー 1</p>
+          <p class="text-xs text-slate-400">本人がスマホを持ったら下のボタンを押してください</p>
+        </div>
+        <button type="button" onclick="app.revealMyRole()" class="w-full py-4 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-black text-base shadow-lg transition cursor-pointer">
+          👁️ タップして役職とお題を見る
+        </button>
+      </div>
+
+      <!-- めくった後の役職＆お題表示カード -->
+      <div id="roleRevealedCard" class="hidden reveal-anim rounded-3xl p-6 sm:p-8 space-y-5">
+        <div class="space-y-1">
+          <span id="roleBadgeText" class="inline-block px-3 py-1 rounded-full text-xs font-black tracking-widest uppercase">
+            ROLE
+          </span>
+          <h3 id="roleNameDisplay" class="text-3xl sm:text-4xl font-black tracking-tight">
+            インサイダー
+          </h3>
+        </div>
+
+        <!-- お題ボックス -->
+        <div class="bg-black/45 rounded-2xl p-4 sm:p-5 border border-white/15 space-y-1">
+          <span class="text-[11px] font-bold text-slate-400 block">今回のお題（正解）</span>
+          <div id="roleTopicDisplay" class="text-2xl sm:text-3xl font-black text-amber-300 tracking-wide py-1">
+            ？？？
+          </div>
+        </div>
+
+        <!-- 役割のミッション説明 -->
+        <p id="roleMissionDesc" class="text-xs sm:text-sm text-slate-200 leading-relaxed bg-white/5 rounded-2xl p-3.5 text-left">
+          ミッション説明文
+        </p>
+
+        <button type="button" id="confirmRoleBtn" onclick="app.confirmRoleChecked()" class="w-full py-4 rounded-2xl bg-white text-slate-950 hover:bg-slate-200 active:scale-95 font-black text-base shadow-lg transition cursor-pointer">
+          ✅ 覚えた！（画面を隠す）
+        </button>
+      </div>
+
+      <!-- オンライン時：他の人の確認状況 -->
+      <div id="onlineRoleReadyBox" class="hidden glass-panel rounded-2xl p-4 space-y-2">
+        <p class="text-xs font-bold text-slate-300">全員の確認状況</p>
+        <div id="roleReadyChips" class="flex flex-wrap justify-center gap-2"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 4. 質問フェーズ ==================== -->
+    <section id="questionPhaseScreen" class="hidden space-y-4 my-auto">
+      <!-- フェーズ＆タイマーヘッダー -->
+      <div class="glass-panel rounded-3xl p-5 text-center space-y-2 border-t-2 border-t-amber-500">
+        <div class="flex items-center justify-between text-xs">
+          <span class="px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 font-bold">PHASE 2 : 質問タイム</span>
+          <span class="text-slate-400">マスター: <b id="qMasterName" class="text-white">-</b></span>
+        </div>
+
+        <div id="questionTimerDisplay" class="font-cinzel text-5xl sm:text-6xl font-black text-white tracking-wider py-1">
+          05:00
+        </div>
+
+        <p class="text-xs text-slate-300">
+          マスターに<span class="text-amber-300 font-bold">「はい / いいえ / わからない」</span>で答えられる質問をしてお題を当てよう！
+        </p>
+      </div>
+
+      <!-- お題のカンニング防止付き確認バー（マスター＆インサイダー用 / パス＆プレイ用） -->
+      <div class="glass-panel rounded-2xl p-3.5 flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <span class="text-[11px] text-slate-400 block">お題の確認（マスター＆インサイダー専用）</span>
+          <span id="qSecretTopicText" class="text-sm font-black text-amber-300">●●●●●（非表示中）</span>
+        </div>
+        <button type="button" id="togglePeekTopicBtn" onclick="app.togglePeekTopicInQuestion()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-white shrink-0 transition cursor-pointer">
+          👁️ お題を見る
+        </button>
+      </div>
+
+      <!-- マスター用リアクション＆正解ボタン（または全員共用ログ） -->
+      <div class="glass-panel rounded-3xl p-4 sm:p-5 space-y-3">
+        <div class="flex items-center justify-between">
+          <h4 class="text-xs sm:text-sm font-black text-white flex items-center gap-1.5">
+            <span>💬 マスターの回答ログ</span>
+            <span id="questionCountBadge" class="px-2 py-0.5 rounded-full bg-slate-800 text-amber-300 text-xs font-mono">0問</span>
+          </h4>
+          <span class="text-[11px] text-slate-400">議論のヒントになります</span>
+        </div>
+
+        <!-- はい / いいえ / わからない ボタン -->
+        <div id="masterReactionButtons" class="grid grid-cols-3 gap-2">
+          <button type="button" onclick="app.recordQuestionAnswer('YES')" class="py-3 rounded-2xl bg-emerald-600/25 hover:bg-emerald-600/40 active:scale-95 border border-emerald-500/50 text-emerald-300 font-black text-sm flex flex-col items-center gap-0.5 transition cursor-pointer">
+            <span class="text-lg">⭕</span>
+            <span>はい</span>
+          </button>
+          <button type="button" onclick="app.recordQuestionAnswer('NO')" class="py-3 rounded-2xl bg-rose-600/25 hover:bg-rose-600/40 active:scale-95 border border-rose-500/50 text-rose-300 font-black text-sm flex flex-col items-center gap-0.5 transition cursor-pointer">
+            <span class="text-lg">❌</span>
+            <span>いいえ</span>
+          </button>
+          <button type="button" onclick="app.recordQuestionAnswer('UNKNOWN')" class="py-3 rounded-2xl bg-amber-600/25 hover:bg-amber-600/40 active:scale-95 border border-amber-500/50 text-amber-300 font-black text-sm flex flex-col items-center gap-0.5 transition cursor-pointer">
+            <span class="text-lg">❓</span>
+            <span>わからない</span>
+          </button>
+        </div>
+
+        <!-- 回答履歴チップ一覧 -->
+        <div id="questionLogList" class="max-h-28 overflow-y-auto flex flex-wrap gap-1.5 p-2 rounded-2xl bg-black/35 border border-white/5 min-h-[48px]">
+          <span class="text-xs text-slate-500 m-auto">質問が出たらボタンを押して記録できます</span>
+        </div>
+      </div>
+
+      <!-- 正解が出た！ボタン（マスターまたはホスト/全員操作可） -->
+      <button type="button" id="topicSolvedBtn" onclick="app.onTopicSolved()" class="w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:brightness-110 active:scale-[0.98] text-white font-black text-base shadow-xl shadow-emerald-950/50 transition cursor-pointer">
+        🎉 正解が出た！（議論フェーズへ進む）
+      </button>
+    </section>
+
+    <!-- ==================== 5. 議論フェーズ ==================== -->
+    <section id="discussPhaseScreen" class="hidden space-y-4 my-auto">
+      <div class="glass-panel rounded-3xl p-5 text-center space-y-2 border-t-2 border-t-rose-500">
+        <div class="flex items-center justify-between text-xs">
+          <span class="px-2.5 py-1 rounded-full bg-rose-500/20 text-rose-300 font-bold">PHASE 3 : 議論・推理タイム</span>
+          <span class="text-slate-400">お題: <b id="discussTopicDisplay" class="text-amber-300">---</b></span>
+        </div>
+
+        <div id="discussTimerDisplay" class="font-cinzel text-5xl sm:text-6xl font-black text-white tracking-wider py-1">
+          03:00
+        </div>
+
+        <p class="text-xs sm:text-sm text-slate-200 leading-relaxed">
+          「不自然に核心を突く質問をしていた人」は誰？<br/>
+          マスター（<b id="discussMasterName" class="text-amber-300">-</b>）以外の容疑者から<span class="text-rose-400 font-bold">インサイダー</span>を推理しよう！
+        </p>
+      </div>
+
+      <!-- 質問フェーズの振り返りデータ -->
+      <div class="glass-panel rounded-3xl p-4 space-y-2">
+        <div class="flex items-center justify-between text-xs text-slate-400">
+          <span>📊 質問フェーズの記録（計 <b id="discussTotalQ" class="text-white">0</b> 問）</span>
+          <span>マスターは黒幕を知りません</span>
+        </div>
+        <div id="discussLogMirror" class="max-h-28 overflow-y-auto flex flex-wrap gap-1.5 p-2 rounded-2xl bg-black/35 border border-white/5"></div>
+      </div>
+
+      <button type="button" id="goToVoteBtn" onclick="app.startVotingPhase()" class="w-full py-4 rounded-2xl bg-gradient-to-r from-rose-600 to-orange-500 hover:brightness-110 active:scale-[0.98] text-white font-black text-base shadow-xl transition cursor-pointer">
+        🗳️ 議論を終了して投票へ進む
+      </button>
+    </section>
+
+    <!-- ==================== 6. 投票フェーズ ==================== -->
+    <section id="votePhaseScreen" class="hidden space-y-5 my-auto">
+      <div class="glass-panel rounded-3xl p-6 text-center space-y-2 border-t-2 border-t-rose-500">
+        <span class="px-3 py-1 rounded-full bg-rose-500/20 text-rose-300 text-xs font-bold">PHASE 4 : 運命の投票</span>
+        <h2 id="voteVoterTitle" class="text-2xl font-black text-white mt-1">
+          インサイダーだと思う人に投票！
+        </h2>
+        <p id="voteSubInstruction" class="text-xs text-slate-300">
+          最多票を集めたプレイヤーが「インサイダー」として告発されます（マスターは投票対象外）
+        </p>
+      </div>
+
+      <!-- パス＆プレイ用：投票者切り替えカバー -->
+      <div id="passVoteCoverCard" class="hidden glass-panel rounded-3xl p-8 text-center space-y-5 border-2 border-dashed border-slate-600">
+        <div class="text-4xl">🗳️</div>
+        <div class="space-y-1">
+          <p id="passNextVoterName" class="text-xl font-black text-amber-300">プレイヤー 1</p>
+          <p class="text-xs text-slate-400">の投票です。スマホを受け取ったらボタンを押してください</p>
+        </div>
+        <button type="button" onclick="app.revealPassVoteChoices()" class="w-full py-3.5 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-black text-sm shadow-lg transition cursor-pointer">
+          投票画面を開く
+        </button>
+      </div>
+
+      <!-- 投票候補者ボタンリスト -->
+      <div id="voteCandidatesBox" class="glass-panel rounded-3xl p-5 space-y-3">
+        <p class="text-xs font-bold text-slate-400 text-center">容疑者リストから1人を選択してください</p>
+        <div id="voteCandidatesList" class="grid grid-cols-1 gap-2.5">
+          <!-- JSで候補者ボタン生成 -->
+        </div>
+      </div>
+
+      <!-- オンライン時：投票完了状況 -->
+      <div id="onlineVoteStatusBox" class="hidden glass-panel rounded-2xl p-4 text-center space-y-2">
+        <p class="text-xs font-bold text-slate-300">みんなの投票状況</p>
+        <div id="voteStatusChips" class="flex flex-wrap justify-center gap-2"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 7. 結果発表フェーズ ==================== -->
+    <section id="resultPhaseScreen" class="hidden space-y-4 my-auto text-center">
+      <div id="resultHeroCard" class="glass-panel rounded-3xl p-6 sm:p-8 space-y-4 border-2">
+        <div id="resultEmoji" class="text-5xl">🎉</div>
+        <div class="space-y-1">
+          <span id="resultWinnerBadge" class="inline-block px-3 py-1 rounded-full text-xs font-black tracking-wider">
+            RESULT
+          </span>
+          <h2 id="resultHeadline" class="text-2xl sm:text-3xl font-black text-white">
+            庶民＆マスターの勝利！
+          </h2>
+          <p id="resultReasonText" class="text-xs sm:text-sm text-slate-300 leading-relaxed">
+            見事インサイダーを突き止めました！
+          </p>
+        </div>
+
+        <!-- 正体＆お題種明かしボックス -->
+        <div class="grid grid-cols-2 gap-3 pt-2">
+          <div class="bg-black/45 rounded-2xl p-3.5 border border-rose-500/40">
+            <span class="text-[11px] font-bold text-rose-300 block">🕵️ インサイダーの正体</span>
+            <span id="resultInsiderName" class="text-lg sm:text-xl font-black text-white mt-1 block truncate">-</span>
+          </div>
+          <div class="bg-black/45 rounded-2xl p-3.5 border border-amber-500/40">
+            <span class="text-[11px] font-bold text-amber-300 block">🎯 今回のお題</span>
+            <span id="resultTopicName" class="text-lg sm:text-xl font-black text-amber-300 mt-1 block truncate">-</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 投票内訳＆全プレイヤー役職一覧 -->
+      <div class="glass-panel rounded-3xl p-5 text-left space-y-3">
+        <h4 class="text-xs font-black text-slate-300 uppercase tracking-wider">📋 役職と投票結果の内訳</h4>
+        <div id="resultBreakdownList" class="space-y-2">
+          <!-- JSで生成 -->
+        </div>
+      </div>
+
+      <!-- 次のゲームへ / ロビーへ戻る -->
+      <div class="flex gap-3 pt-1">
+        <button type="button" onclick="app.returnToLobbyAfterResult()" class="flex-1 py-4 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:brightness-110 active:scale-[0.98] text-slate-950 font-black text-base shadow-xl transition cursor-pointer">
+          🔄 同じメンバーで次のゲームへ
+        </button>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ==================== フッター ==================== -->
+  <footer class="w-full text-center py-3 text-[11px] text-slate-500 shrink-0">
+    <p>INSIDER Party Deduction Game — GitHub Pages Ready</p>
+  </footer>
+
+  <!-- ==================== トースト通知 ==================== -->
+  <div id="toastContainer" class="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-4 sm:w-80 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ==================== ルール説明モーダル ==================== -->
+  <div id="rulesModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) app.closeRulesModal()">
+    <div class="bg-[#131a2a] border border-slate-700 rounded-3xl max-w-lg w-full max-h-[85vh] overflow-y-auto p-6 shadow-2xl space-y-4 text-slate-200">
+      <div class="flex items-center justify-between border-b border-slate-700 pb-3">
+        <h3 class="text-lg font-black text-white">📖 インサイダー・ゲームの遊び方</h3>
+        <button type="button" onclick="app.closeRulesModal()" class="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center font-bold text-slate-300 cursor-pointer">✕</button>
+      </div>
+
+      <div class="space-y-3 text-xs sm:text-sm leading-relaxed">
+        <div class="bg-slate-900/90 p-3.5 rounded-2xl border border-slate-700 space-y-1.5">
+          <p class="font-bold text-amber-400">🎭 3つの役職</p>
+          <ul class="space-y-1 text-xs">
+            <li><b class="text-amber-300">👑 マスター（1人）：</b>お題を知っています。質問に「はい / いいえ / わからない」だけで答えます。</li>
+            <li><b class="text-rose-400">🕵️ インサイダー（1人）：</b><span class="underline">最初から「お題」を知っています！</span>庶民のフリをして質問し、時間内に正解へ導きつつ、議論で正体がバレないようにします。</li>
+            <li><b class="text-emerald-400">🧑 庶民（残り全員）：</b>お題を知りません。質問でお題を当て、その後インサイダーを探し出します。</li>
+          </ul>
+        </div>
+
+        <div class="space-y-1.5">
+          <p class="font-bold text-white">⏱ ゲームの流れ</p>
+          <ol class="list-decimal list-inside space-y-1 text-xs text-slate-300">
+            <li><b>質問フェーズ：</b>全員でマスターに質問し、制限時間内にお題を当てます。（時間切れなら全員敗北！）</li>
+            <li><b>議論フェーズ：</b>お題が当たったら、誰がインサイダーだったかを話し合います。</li>
+            <li><b>投票フェーズ：</b>マスター以外の容疑者に投票します。</li>
+          </ol>
+        </div>
+
+        <div class="bg-rose-950/40 p-3.5 rounded-2xl border border-rose-500/30 text-xs space-y-1">
+          <p class="font-bold text-rose-300">🏆 勝敗条件</p>
+          <p>・お題を時間内に当てた上で、投票で<b>インサイダーを最多票にできれば「庶民＆マスターの勝利」</b>！</p>
+          <p>・インサイダーが逃げ切れば<b>「インサイダーの単独勝利」</b>！</p>
+        </div>
+      </div>
+
+      <button type="button" onclick="app.closeRulesModal()" class="w-full py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-black text-sm transition cursor-pointer">
+        理解した！
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== 確認ダイアログモーダル ==================== -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-[#131a2a] border border-slate-700 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 text-center">
+      <h4 id="confirmTitle" class="text-lg font-black text-white">確認</h4>
+      <p id="confirmMessage" class="text-xs sm:text-sm text-slate-300">トップ画面に戻りますか？</p>
+      <div class="grid grid-cols-2 gap-2.5 pt-2">
+        <button type="button" id="confirmCancelBtn" class="py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-sm transition cursor-pointer">
+          キャンセル
+        </button>
+        <button type="button" id="confirmOkBtn" class="py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-sm transition cursor-pointer">
+          戻る
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== JavaScript ゲームロジック ==================== -->
+  <script>
+    /**
+     * 豊富な日本語お題データベース（160語以上）
+     */
+    const TOPIC_DATABASE = {
+      food: [
+        'ラーメン', 'カレーライス', 'お寿司', 'ハンバーグ', 'たこ焼き', 'お好み焼き', '餃子', '唐揚げ',
+        'オムライス', '焼肉', 'しゃぶしゃぶ', 'すき焼き', 'うどん', 'そば', 'パスタ', 'ピザ',
+        'ハンバーガー', 'フライドポテト', '納豆', '味噌汁', 'おにぎり', 'サンドイッチ', '食パン',
+        'ショートケーキ', 'シュークリーム', 'プリン', 'アイスクリーム', 'かき氷', 'タピオカミルクティー',
+        'コーヒー', 'ビール', 'ハイボール', '枝豆', 'ポテトチップス', 'チョコレート', 'スイカ', 'いちご', 'バナナ'
+      ],
+      place: [
+        'コンビニ', 'スーパーマーケット', '居酒屋', 'カラオケ', '映画館', '遊園地', '水族館', '動物園',
+        '温泉', '銭湯', 'サウナ', '図書館', '病院', '歯医者', '美容院', '学校', '体育館',
+        '空港', '新幹線', '地下鉄', '東京タワー', '富士山', '沖縄', '北海道', '京都',
+        'キャンプ場', '海水浴場', 'スキー場', 'ゲームセンター', 'ショッピングモール', '神社', 'お寺', '美術館'
+      ],
+      item: [
+        'スマートフォン', 'ドライヤー', '冷蔵庫', '洗濯機', '電子レンジ', '掃除機', 'エアコン', 'テレビ',
+        'イヤホン', 'モバイルバッテリー', '腕時計', 'メガネ', 'サングラス', '折りたたみ傘', 'リュックサック',
+        '財布', '鍵', '歯ブラシ', 'シャンプー', 'タオル', '枕', '布団', '鏡', 'ハサミ', 'ホッチキス',
+        '消しゴム', 'ボールペン', '自転車', '自動車', 'エレベーター', '自動販売機', '信号機', 'トランプ'
+      ],
+      culture: [
+        'YouTube', 'TikTok', 'Instagram', 'LINE', 'Netflix', 'Nintendo Switch', 'ポケモン', 'マリオ',
+        'ドラゴンボール', 'ワンピース', '鬼滅の刃', 'ジブリ', 'ディズニー', 'サッカー', '野球',
+        'バスケットボール', 'テニス', '水泳', 'マラソン', '筋トレ', 'ヨガ', 'キャンプ', '釣り',
+        '旅行', '推し活', 'ガチャガチャ', 'ボードゲーム', '人狼ゲーム', '将棋', '麻雀', '花火大会', 'クリスマス', 'ハロウィン'
+      ],
+      nature: [
+        'ライオン', 'パンダ', 'ペンギン', 'イルカ', 'クジラ', 'サメ', 'カメ', 'カエル', 'ヘビ',
+        'カブトムシ', 'セミ', 'カラス', 'ハト', 'フクロウ', '柴犬', '三毛猫', 'ハムスター', 'ウサギ',
+        'ゴリラ', 'キリン', 'ゾウ', 'コアラ', 'カンガルー', '桜', 'ひまわり', 'サボテン', '台風', '虹', '流れ星', '満月', '太陽', '地球'
+      ],
+      hard: [
+        '初恋', '黒歴史', '二日酔い', '筋肉痛', '寝坊', '締め切り', '給料日', 'ボーナス', '有給休暇',
+        'テレワーク', '満員電車', '渋滞', 'サプライズ', 'お年玉', 'おみくじ', 'タイムマシン', '透明人間',
+        '幽霊', 'サンタクロース', '忍者', '侍', '宇宙人', 'AI（人工知能）', 'SNS疲れ', '推し変', '割り勘', '終電'
+      ]
+    };
+
+    /**
+     * Web Audio API 効果音エンジン
+     */
+    class SoundFX {
+      constructor() {
+        this.muted = false;
+        this.ctx = null;
+      }
+
+      init() {
+        if (!this.ctx) {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (Ctx) this.ctx = new Ctx();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+
+      tone(freq, type = 'sine', duration = 0.12, gainVal = 0.2, delay = 0) {
+        if (this.muted) return;
+        try {
+          this.init();
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime + delay;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(gainVal, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + duration + 0.02);
+        } catch (e) {}
+      }
+
+      click() { this.tone(520, 'triangle', 0.08, 0.2); }
+      yes() { this.tone(660, 'sine', 0.12, 0.22); this.tone(880, 'sine', 0.18, 0.22, 0.08); }
+      no() { this.tone(240, 'sawtooth', 0.16, 0.18); }
+      tick() { this.tone(800, 'sine', 0.04, 0.08); }
+      reveal() {
+        this.tone(330, 'triangle', 0.14, 0.22, 0);
+        this.tone(440, 'triangle', 0.14, 0.22, 0.09);
+        this.tone(659.25, 'triangle', 0.28, 0.25, 0.18);
+      }
+      win() {
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+          this.tone(f, 'triangle', 0.35, 0.24, i * 0.11);
+        });
+      }
+      lose() {
+        [392, 349.23, 311.13, 261.63].forEach((f, i) => {
+          this.tone(f, 'sawtooth', 0.32, 0.18, i * 0.14);
+        });
+      }
+    }
+
+    /**
+     * インサイダー・ゲーム メインアプリケーション
+     */
+    class InsiderApp {
+      constructor() {
+        this.sound = new SoundFX();
+
+        // モード: 'online' | 'pass'
+        this.mode = null;
+        this.isHost = false;
+        this.myId = null;
+
+        // PeerJS 通信管理
+        this.peer = null;
+        this.roomId = '';
+        this.hostConn = null;          // ゲスト→ホスト接続
+        this.guestConns = new Map();   // ホスト→各ゲスト接続 (peerId -> DataConnection)
+
+        // ゲーム状態（ホストまたはパス＆プレイが正として保持）
+        this.state = {
+          phase: 'LOBBY', // LOBBY | ROLE_CHECK | QUESTION | DISCUSS | VOTE | RESULT
+          players: [],    // { id, name, role: 'MASTER'|'INSIDER'|'COMMON', roleReady: bool, voteTargetId: string|null }
+          settings: {
+            category: 'all',
+            questionTime: 300,
+            discussTime: '180'
+          },
+          topic: '',
+          questionLogs: [], // { num, answer: 'YES'|'NO'|'UNKNOWN' }
+          timerEndAt: 0,
+          remainingSeconds: 300,
+          lastQuestionRemaining: 0,
+          result: null
+        };
+
+        // パス＆プレイ専用の進行インデックス
+        this.passCheckIndex = 0;
+        this.passVoteIndex = 0;
+        this.isTopicPeeked = false;
+
+        // タイマーインターバル
+        this.timerInterval = null;
+        this.lastTickSec = -1;
+
+        this.init();
+      }
+
+      init() {
+        this.showScreen('homeScreen');
+        this.checkUrlInvite();
+      }
+
+      checkUrlInvite() {
+        try {
+          const params = new URLSearchParams(window.location.search);
+          const room = params.get('room');
+          if (room) {
+            const clean = room.trim().toUpperCase();
+            document.getElementById('joinRoomInput').value = clean;
+            this.toast(`招待ルーム「${clean}」を検出しました。名前を入れて参加を押してください！`, 'info');
+          }
+        } catch (e) {}
+      }
+
+      /* =================================================================
+         モードB：スマホ1台でパス＆プレイ
+      ================================================================= */
+      setupPassAndPlay() {
+        this.sound.click();
+        this.cleanupPeer();
+        this.mode = 'pass';
+        this.isHost = true;
+        this.myId = 'local-host';
+
+        this.state.phase = 'LOBBY';
+        this.state.players = [
+          { id: 'p1', name: 'プレイヤー 1', role: null, roleReady: false, voteTargetId: null },
+          { id: 'p2', name: 'プレイヤー 2', role: null, roleReady: false, voteTargetId: null },
+          { id: 'p3', name: 'プレイヤー 3', role: null, roleReady: false, voteTargetId: null },
+          { id: 'p4', name: 'プレイヤー 4', role: null, roleReady: false, voteTargetId: null }
+        ];
+
+        this.renderLobby();
+        this.showScreen('lobbyScreen');
+      }
+
+      changePassPlayerCount(delta) {
+        if (this.mode !== 'pass') return;
+        const nextCount = this.state.players.length + delta;
+        if (nextCount < 3 || nextCount > 8) {
+          this.toast('参加人数は3〜8人の間で設定できます', 'error');
+          return;
+        }
+        this.sound.click();
+        if (delta > 0) {
+          this.state.players.push({
+            id: 'p' + Date.now() + Math.random().toString(36).slice(2, 5),
+            name: `プレイヤー ${nextCount}`,
+            role: null,
+            roleReady: false,
+            voteTargetId: null
+          });
+        } else {
+          this.state.players.pop();
+        }
+        this.renderLobby();
+      }
+
+      updatePassPlayerName(index, newName) {
+        if (this.state.players[index]) {
+          this.state.players[index].name = newName.trim() || `プレイヤー ${index + 1}`;
+        }
+      }
+
+      /* =================================================================
+         モードA：PeerJS オンライン通信プレイ（3〜8人スター型トポロジー）
+      ================================================================= */
+      generateRoomId() {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        let id = '';
+        for (let i = 0; i < 5; i++) id += chars.charAt(Math.floor(Math.random() * chars.length));
+        return id;
+      }
+
+      getMyNickname() {
+        const val = (document.getElementById('myNicknameInput').value || '').trim();
+        return val || `ゲスト${Math.floor(10 + Math.random() * 89)}`;
+      }
+
+      createOnlineRoom() {
+        if (typeof Peer === 'undefined') {
+          this.toast('通信ライブラリを読み込めませんでした。オフライン環境では「1台で回しプレイ」をご利用ください。', 'error');
+          return;
+        }
+        this.sound.click();
+        this.cleanupPeer();
+
+        this.mode = 'online';
+        this.isHost = true;
+        this.roomId = this.generateRoomId();
+        const myName = (document.getElementById('myNicknameInput').value || '').trim() || 'ホスト';
+
+        this.showScreen('lobbyScreen');
+        document.getElementById('lobbyConnStatus').textContent = 'ルーム作成中...';
+        document.getElementById('lobbyRoomIdText').textContent = this.roomId;
+
+        const fullPeerId = `insider-gh-${this.roomId}`;
+        try {
+          this.peer = new Peer(fullPeerId);
+        } catch (e) {
+          this.toast('ルーム作成に失敗しました', 'error');
+          this.showScreen('homeScreen');
+          return;
+        }
+
+        this.peer.on('open', (id) => {
+          this.myId = id;
+          this.state.phase = 'LOBBY';
+          this.state.players = [
+            { id: this.myId, name: myName, role: null, roleReady: false, voteTargetId: null }
+          ];
+          document.getElementById('lobbyConnStatus').textContent = '参加者募集中（URL共有で招待）';
+          this.renderLobby();
+        });
+
+        this.peer.on('connection', (conn) => {
+          conn.on('open', () => {
+            if (this.state.players.length >= 8) {
+              conn.send({ type: 'ERROR', message: '満員（最大8人）のため参加できませんでした' });
+              setTimeout(() => conn.close(), 300);
+              return;
+            }
+            if (this.state.phase !== 'LOBBY') {
+              conn.send({ type: 'ERROR', message: '現在ゲーム進行中のため参加できません' });
+              setTimeout(() => conn.close(), 300);
+              return;
+            }
+            this.guestConns.set(conn.peer, conn);
+          });
+
+          conn.on('data', (msg) => {
+            this.handleHostReceiveMessage(conn.peer, msg);
+          });
+
+          conn.on('close', () => {
+            this.guestConns.delete(conn.peer);
+            const leftPlayer = this.state.players.find(p => p.id === conn.peer);
+            if (leftPlayer) {
+              this.state.players = this.state.players.filter(p => p.id !== conn.peer);
+              this.toast(`${leftPlayer.name} が退出しました`, 'info');
+              this.broadcastState();
+              this.renderCurrentPhase();
+            }
+          });
+        });
+
+        this.peer.on('error', (err) => {
+          console.error(err);
+          if (err && err.type === 'unavailable-id') {
+            this.createOnlineRoom();
+          } else {
+            this.toast('通信エラーが発生しました', 'error');
+            this.leaveLobby();
+          }
+        });
+      }
+
+      joinOnlineRoom() {
+        if (typeof Peer === 'undefined') {
+          this.toast('通信ライブラリを読み込めませんでした。', 'error');
+          return;
+        }
+        const rawRoom = (document.getElementById('joinRoomInput').value || '').trim().toUpperCase();
+        if (!rawRoom) {
+          this.toast('ルームIDを入力してください', 'error');
+          return;
+        }
+
+        this.sound.click();
+        this.cleanupPeer();
+
+        this.mode = 'online';
+        this.isHost = false;
+        this.roomId = rawRoom;
+        const myName = this.getMyNickname();
+
+        this.showScreen('lobbyScreen');
+        document.getElementById('lobbyConnStatus').textContent = `ルーム「${this.roomId}」へ接続中...`;
+        document.getElementById('lobbyRoomIdText').textContent = this.roomId;
+
+        try {
+          this.peer = new Peer();
+        } catch (e) {
+          this.toast('通信の初期化に失敗しました', 'error');
+          this.showScreen('homeScreen');
+          return;
+        }
+
+        this.peer.on('open', (id) => {
+          this.myId = id;
+          const targetHostId = `insider-gh-${this.roomId}`;
+          this.hostConn = this.peer.connect(targetHostId, { reliable: true });
+
+          this.hostConn.on('open', () => {
+            document.getElementById('lobbyConnStatus').textContent = 'ルームに接続完了！';
+            this.hostConn.send({ type: 'JOIN', name: myName });
+          });
+
+          this.hostConn.on('data', (msg) => {
+            this.handleGuestReceiveMessage(msg);
+          });
+
+          this.hostConn.on('close', () => {
+            this.toast('ホストとの接続が切断されました', 'error');
+            this.leaveLobby();
+          });
+        });
+
+        this.peer.on('error', (err) => {
+          console.error(err);
+          this.toast('ルームが見つからないか、接続できませんでした', 'error');
+          this.leaveLobby();
+        });
+      }
+
+      /* ---------------- ホスト側メッセージ処理 ---------------- */
+      handleHostReceiveMessage(senderId, msg) {
+        if (!msg || !msg.type) return;
+
+        switch (msg.type) {
+          case 'JOIN': {
+            const existing = this.state.players.find(p => p.id === senderId);
+            if (!existing) {
+              this.state.players.push({
+                id: senderId,
+                name: (msg.name || 'プレイヤー').slice(0, 10),
+                role: null,
+                roleReady: false,
+                voteTargetId: null
+              });
+              this.sound.click();
+              this.toast(`${msg.name} が参加しました！`, 'success');
+            }
+            this.broadcastState();
+            this.renderLobby();
+            break;
+          }
+          case 'ROLE_READY': {
+            const p = this.state.players.find(pl => pl.id === senderId);
+            if (p) p.roleReady = true;
+            this.broadcastState();
+            this.checkAllRolesReady();
+            break;
+          }
+          case 'MASTER_ANSWER': {
+            const p = this.state.players.find(pl => pl.id === senderId);
+            if (p && p.role === 'MASTER' && this.state.phase === 'QUESTION') {
+              this.recordQuestionAnswer(msg.answer);
+            }
+            break;
+          }
+          case 'TOPIC_SOLVED': {
+            const p = this.state.players.find(pl => pl.id === senderId);
+            if (p && p.role === 'MASTER' && this.state.phase === 'QUESTION') {
+              this.onTopicSolved();
+            }
+            break;
+          }
+          case 'START_VOTE': {
+            if (this.state.phase === 'DISCUSS') {
+              this.startVotingPhase();
+            }
+            break;
+          }
+          case 'CAST_VOTE': {
+            const voter = this.state.players.find(pl => pl.id === senderId);
+            if (voter && this.state.phase === 'VOTE') {
+              voter.voteTargetId = msg.targetId;
+              this.broadcastState();
+              this.checkAllVotesCast();
+            }
+            break;
+          }
+        }
+      }
+
+      /* ---------------- ゲスト側メッセージ処理 ---------------- */
+      handleGuestReceiveMessage(msg) {
+        if (!msg || !msg.type) return;
+        if (msg.type === 'ERROR') {
+          this.toast(msg.message, 'error');
+          this.leaveLobby();
+          return;
+        }
+        if (msg.type === 'SYNC_STATE') {
+          const prevPhase = this.state.phase;
+          this.state = msg.state;
+
+          if (prevPhase !== this.state.phase) {
+            this.onPhaseTransitioned(this.state.phase);
+          } else {
+            this.renderCurrentPhase();
+          }
+        }
+      }
+
+      broadcastState() {
+        if (this.mode !== 'online' || !this.isHost) return;
+        // 各プレイヤーには秘密情報（他人の役職や、庶民に対するお題）をマスクして配信する
+        this.guestConns.forEach((conn, guestId) => {
+          if (!conn.open) return;
+          const sanitized = this.buildSanitizedStateFor(guestId);
+          conn.send({ type: 'SYNC_STATE', state: sanitized });
+        });
+      }
+
+      buildSanitizedStateFor(viewerId) {
+        const viewer = this.state.players.find(p => p.id === viewerId);
+        const canSeeTopic =
+          this.state.phase === 'DISCUSS' ||
+          this.state.phase === 'VOTE' ||
+          this.state.phase === 'RESULT' ||
+          (viewer && (viewer.role === 'MASTER' || viewer.role === 'INSIDER'));
+
+        const revealAllRoles = this.state.phase === 'RESULT';
+
+        return {
+          ...this.state,
+          topic: canSeeTopic ? this.state.topic : '？？？',
+          players: this.state.players.map(p => ({
+            id: p.id,
+            name: p.name,
+            role: (revealAllRoles || p.id === viewerId || p.role === 'MASTER') ? p.role : null,
+            roleReady: p.roleReady,
+            voteTargetId: revealAllRoles ? p.voteTargetId : (p.voteTargetId ? 'VOTED' : null)
+          }))
+        };
+      }
+
+      /* =================================================================
+         ロビー画面レンダリング＆設定変更
+      ================================================================= */
+      onSettingChanged() {
+        this.state.settings.category = document.getElementById('categorySelect').value;
+        this.state.settings.questionTime = parseInt(document.getElementById('questionTimeSelect').value, 10);
+        this.state.settings.discussTime = document.getElementById('discussTimeSelect').value;
+        if (this.mode === 'online' && this.isHost) {
+          this.broadcastState();
+        }
+      }
+
+      renderLobby() {
+        const isOnline = this.mode === 'online';
+        document.getElementById('onlineInviteCard').classList.toggle('hidden', !isOnline);
+        document.getElementById('hostInviteControls').classList.toggle('hidden', !this.isHost);
+        document.getElementById('passPlayerCountControls').classList.toggle('hidden', isOnline);
+        document.getElementById('gameSettingsPanel').classList.toggle('hidden', isOnline && !this.isHost);
+        document.getElementById('guestWaitingBanner').classList.toggle('hidden', !(isOnline && !this.isHost));
+        document.getElementById('startGameBtn').classList.toggle('hidden', isOnline && !this.isHost);
+
+        const count = this.state.players.length;
+        document.getElementById('playerCountBadge').textContent = `${count}人`;
+        document.getElementById('passCountLabel').textContent = `${count}人`;
+
+        const container = document.getElementById('playerListContainer');
+        container.innerHTML = '';
+
+        this.state.players.forEach((p, idx) => {
+          const row = document.createElement('div');
+          row.className = 'flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-slate-900/90 border border-slate-700/80';
+
+          if (this.mode === 'pass') {
+            row.innerHTML = `
+              <span class="w-6 h-6 rounded-lg bg-emerald-500/20 text-emerald-300 text-xs font-black flex items-center justify-center shrink-0">${idx + 1}</span>
+              <input type="text" value="${this.escapeHtml(p.name)}" maxlength="10"
+                onchange="app.updatePassPlayerName(${idx}, this.value)"
+                class="flex-1 min-w-0 bg-transparent text-sm font-bold text-white focus:outline-none border-b border-transparent focus:border-emerald-400" />
+            `;
+          } else {
+            const isMe = p.id === this.myId;
+            const isRoomHost = idx === 0;
+            row.innerHTML = `
+              <span class="w-6 h-6 rounded-lg ${isRoomHost ? 'bg-amber-500/20 text-amber-300' : 'bg-rose-500/20 text-rose-300'} text-xs font-black flex items-center justify-center shrink-0">
+                ${isRoomHost ? '👑' : idx + 1}
+              </span>
+              <span class="flex-1 text-sm font-bold text-white truncate">${this.escapeHtml(p.name)}</span>
+              ${isMe ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-white/15 text-slate-200 font-bold">あなた</span>' : ''}
+            `;
+          }
+          container.appendChild(row);
+        });
+      }
+
+      /* =================================================================
+         ゲーム開始：お題選出 ＆ 役職ランダム割り当て
+      ================================================================= */
+      pickRandomTopic(category) {
+        const custom = (document.getElementById('customTopicInput').value || '').trim();
+        if (custom) return custom;
+
+        let pool = [];
+        if (category === 'all') {
+          Object.values(TOPIC_DATABASE).forEach(arr => pool.push(...arr));
+        } else {
+          pool = TOPIC_DATABASE[category] || TOPIC_DATABASE.food;
+        }
+        return pool[Math.floor(Math.random() * pool.length)];
+      }
+
+      startGame() {
+        const count = this.state.players.length;
+        if (count < 3) {
+          this.toast('インサイダー・ゲームは最低3人から遊べます！', 'error');
+          return;
+        }
+
+        this.sound.reveal();
+        this.onSettingChanged();
+
+        // 役職をランダムシャッフル（マスター1人・インサイダー1人・残り庶民）
+        const indices = Array.from({ length: count }, (_, i) => i);
+        for (let i = indices.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [indices[i], indices[j]] = [indices[j], indices[i]];
+        }
+
+        const masterIdx = indices[0];
+        const insiderIdx = indices[1];
+
+        this.state.players.forEach((p, idx) => {
+          if (idx === masterIdx) p.role = 'MASTER';
+          else if (idx === insiderIdx) p.role = 'INSIDER';
+          else p.role = 'COMMON';
+          p.roleReady = false;
+          p.voteTargetId = null;
+        });
+
+        this.state.topic = this.pickRandomTopic(this.state.settings.category);
+        this.state.questionLogs = [];
+        this.state.result = null;
+        this.state.phase = 'ROLE_CHECK';
+
+        this.passCheckIndex = 0;
+        this.passVoteIndex = 0;
+
+        this.broadcastState();
+        this.onPhaseTransitioned('ROLE_CHECK');
+      }
+
+      /* =================================================================
+         フェーズ遷移ハンドラ
+      ================================================================= */
+      onPhaseTransitioned(newPhase) {
+        this.stopTimer();
+        this.isTopicPeeked = false;
+
+        if (newPhase === 'LOBBY') {
+          this.renderLobby();
+          this.showScreen('lobbyScreen');
+        } else if (newPhase === 'ROLE_CHECK') {
+          this.setupRoleCheckScreen();
+          this.showScreen('rolePhaseScreen');
+        } else if (newPhase === 'QUESTION') {
+          this.setupQuestionScreen();
+          this.showScreen('questionPhaseScreen');
+        } else if (newPhase === 'DISCUSS') {
+          this.setupDiscussScreen();
+          this.showScreen('discussPhaseScreen');
+        } else if (newPhase === 'VOTE') {
+          this.setupVoteScreen();
+          this.showScreen('votePhaseScreen');
+        } else if (newPhase === 'RESULT') {
+          this.setupResultScreen();
+          this.showScreen('resultPhaseScreen');
+        }
+      }
+
+      renderCurrentPhase() {
+        switch (this.state.phase) {
+          case 'LOBBY': this.renderLobby(); break;
+          case 'ROLE_CHECK': this.updateOnlineRoleReadyUI(); break;
+          case 'QUESTION': this.renderQuestionLogs(); break;
+          case 'VOTE': this.updateOnlineVoteStatusUI(); break;
+        }
+      }
+
+      /* =================================================================
+         PHASE 1: 役職＆お題確認
+      ================================================================= */
+      getCurrentRoleCheckPlayer() {
+        if (this.mode === 'pass') {
+          return this.state.players[this.passCheckIndex];
+        }
+        return this.state.players.find(p => p.id === this.myId);
+      }
+
+      setupRoleCheckScreen() {
+        const target = this.getCurrentRoleCheckPlayer();
+        if (!target) return;
+
+        document.getElementById('roleCoverCard').classList.remove('hidden');
+        document.getElementById('roleRevealedCard').classList.add('hidden');
+
+        if (this.mode === 'pass') {
+          document.getElementById('roleCheckPlayerTitle').textContent = `${this.passCheckIndex + 1}人目の役職確認`;
+          document.getElementById('coverTargetName').textContent = target.name;
+          document.getElementById('onlineRoleReadyBox').classList.add('hidden');
+        } else {
+          document.getElementById('roleCheckPlayerTitle').textContent = 'あなたの役職を確認してください';
+          document.getElementById('coverTargetName').textContent = target.name;
+          document.getElementById('onlineRoleReadyBox').classList.remove('hidden');
+          this.updateOnlineRoleReadyUI();
+        }
+      }
+
+      revealMyRole() {
+        const target = this.getCurrentRoleCheckPlayer();
+        if (!target) return;
+
+        this.sound.reveal();
+        document.getElementById('roleCoverCard').classList.add('hidden');
+        const card = document.getElementById('roleRevealedCard');
+        card.classList.remove('hidden');
+
+        const badge = document.getElementById('roleBadgeText');
+        const roleName = document.getElementById('roleNameDisplay');
+        const topicEl = document.getElementById('roleTopicDisplay');
+        const descEl = document.getElementById('roleMissionDesc');
+
+        card.classList.remove('role-master', 'role-insider', 'role-common');
+
+        if (target.role === 'MASTER') {
+          card.classList.add('role-master');
+          badge.className = 'inline-block px-3 py-1 rounded-full text-xs font-black tracking-widest bg-amber-500/20 text-amber-300';
+          badge.textContent = 'MASTER';
+          roleName.textContent = '👑 マスター';
+          roleName.className = 'text-3xl sm:text-4xl font-black text-amber-300';
+          topicEl.textContent = this.state.topic;
+          descEl.innerHTML = 'あなたは<b>進行役（マスター）</b>です。みんなからの質問に「はい」「いいえ」「わからない」だけで答えてください。誘導しすぎないよう公平に進行しましょう！';
+        } else if (target.role === 'INSIDER') {
+          card.classList.add('role-insider');
+          badge.className = 'inline-block px-3 py-1 rounded-full text-xs font-black tracking-widest bg-rose-500/25 text-rose-300';
+          badge.textContent = 'INSIDER';
+          roleName.textContent = '🕵️ インサイダー';
+          roleName.className = 'text-3xl sm:text-4xl font-black text-rose-400';
+          topicEl.textContent = this.state.topic;
+          descEl.innerHTML = 'あなたは<b>黒幕（インサイダー）</b>です！最初から答えを知っていますが、<span class="text-rose-300 font-bold">庶民のフリをして質問し、時間内にお題を当てさせてください</span>。議論で正体がバレなければ単独勝利です！';
+        } else {
+          card.classList.add('role-common');
+          badge.className = 'inline-block px-3 py-1 rounded-full text-xs font-black tracking-widest bg-emerald-500/20 text-emerald-300';
+          badge.textContent = 'COMMONS';
+          roleName.textContent = '🧑 庶民';
+          roleName.className = 'text-3xl sm:text-4xl font-black text-emerald-300';
+          topicEl.textContent = '？？？';
+          descEl.innerHTML = 'あなたは<b>庶民</b>です。マスターに質問をしてお題を突き止めましょう！そしてお題が当たった後、<b>答えを知りながら誘導していた「インサイダー」</b>を見つけ出してください！';
+        }
+
+        const btn = document.getElementById('confirmRoleBtn');
+        if (this.mode === 'pass') {
+          const isLast = this.passCheckIndex >= this.state.players.length - 1;
+          btn.textContent = isLast ? '🚀 全員確認完了！質問タイムを始める' : '✅ 覚えた！（画面を隠して次の人へ）';
+        } else {
+          btn.textContent = '✅ 確認完了！（準備OK）';
+        }
+      }
+
+      confirmRoleChecked() {
+        this.sound.click();
+
+        if (this.mode === 'pass') {
+          this.state.players[this.passCheckIndex].roleReady = true;
+          this.passCheckIndex++;
+          if (this.passCheckIndex < this.state.players.length) {
+            this.setupRoleCheckScreen();
+          } else {
+            this.beginQuestionPhase();
+          }
+          return;
+        }
+
+        // オンラインモード
+        const me = this.state.players.find(p => p.id === this.myId);
+        if (me) me.roleReady = true;
+
+        document.getElementById('roleRevealedCard').classList.add('hidden');
+        document.getElementById('roleCoverCard').classList.remove('hidden');
+        document.getElementById('roleCoverCard').innerHTML = `
+          <div class="text-4xl">⏳</div>
+          <p class="text-base font-black text-emerald-300">確認完了！他のプレイヤーを待っています...</p>
+          <p class="text-xs text-slate-400">全員が「確認完了」を押すと自動で質問タイムが始まります</p>
+        `;
+
+        if (this.isHost) {
+          this.broadcastState();
+          this.checkAllRolesReady();
+        } else if (this.hostConn && this.hostConn.open) {
+          this.hostConn.send({ type: 'ROLE_READY' });
+        }
+      }
+
+      updateOnlineRoleReadyUI() {
+        const box = document.getElementById('roleReadyChips');
+        if (!box) return;
+        box.innerHTML = this.state.players.map(p => `
+          <span class="px-2.5 py-1 rounded-full text-xs font-bold border ${
+            p.roleReady
+              ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+              : 'bg-slate-800 border-slate-700 text-slate-400'
+          }">
+            ${p.roleReady ? '✅' : '⏳'} ${this.escapeHtml(p.name)}
+          </span>
+        `).join('');
+      }
+
+      checkAllRolesReady() {
+        if (!this.isHost) return;
+        const allReady = this.state.players.every(p => p.roleReady);
+        if (allReady) {
+          this.beginQuestionPhase();
+        } else {
+          this.updateOnlineRoleReadyUI();
+        }
+      }
+
+      /* =================================================================
+         PHASE 2: 質問フェーズ
+      ================================================================= */
+      beginQuestionPhase() {
+        const duration = this.state.settings.questionTime;
+        this.state.phase = 'QUESTION';
+        this.state.remainingSeconds = duration;
+        this.state.timerEndAt = Date.now() + duration * 1000;
+
+        this.broadcastState();
+        this.onPhaseTransitioned('QUESTION');
+      }
+
+      setupQuestionScreen() {
+        const master = this.state.players.find(p => p.role === 'MASTER');
+        document.getElementById('qMasterName').textContent = master ? master.name : '-';
+        document.getElementById('qSecretTopicText').textContent = '●●●●●（非表示中）';
+        document.getElementById('togglePeekTopicBtn').textContent = '👁️ お題を見る';
+
+        // オンライン時：マスター以外はお題確認や正解確定の誤操作防止UI調整
+        const me = this.state.players.find(p => p.id === this.myId);
+        const isOnlineGuestNonMaster = (this.mode === 'online' && me && me.role !== 'MASTER');
+        const isOnlineInsider = (this.mode === 'online' && me && me.role === 'INSIDER');
+
+        document.getElementById('togglePeekTopicBtn').classList.toggle('hidden', isOnlineGuestNonMaster && !isOnlineInsider);
+        document.getElementById('masterReactionButtons').classList.toggle('hidden', isOnlineGuestNonMaster);
+        document.getElementById('topicSolvedBtn').classList.toggle('hidden', isOnlineGuestNonMaster);
+
+        this.renderQuestionLogs();
+        this.startCountdownTimer('questionTimerDisplay', () => {
+          // 質問タイム時間切れ -> 全員敗北
+          if (this.isHost) {
+            this.finishGameWithTimeout();
+          }
+        });
+      }
+
+      togglePeekTopicInQuestion() {
+        this.sound.click();
+        this.isTopicPeeked = !this.isTopicPeeked;
+        const textEl = document.getElementById('qSecretTopicText');
+        const btn = document.getElementById('togglePeekTopicBtn');
+
+        if (this.isTopicPeeked) {
+          textEl.textContent = `【 ${this.state.topic} 】`;
+          btn.textContent = '🙈 隠す';
+        } else {
+          textEl.textContent = '●●●●●（非表示中）';
+          btn.textContent = '👁️ お題を見る';
+        }
+      }
+
+      recordQuestionAnswer(answerType) {
+        if (this.mode === 'online' && !this.isHost) {
+          if (this.hostConn && this.hostConn.open) {
+            this.hostConn.send({ type: 'MASTER_ANSWER', answer: answerType });
+          }
+          return;
+        }
+
+        if (answerType === 'YES') this.sound.yes();
+        else if (answerType === 'NO') this.sound.no();
+        else this.sound.click();
+
+        const nextNum = this.state.questionLogs.length + 1;
+        this.state.questionLogs.push({ num: nextNum, answer: answerType });
+
+        this.broadcastState();
+        this.renderQuestionLogs();
+      }
+
+      renderQuestionLogs() {
+        const logs = this.state.questionLogs;
+        document.getElementById('questionCountBadge').textContent = `${logs.length}問`;
+        const list = document.getElementById('questionLogList');
+
+        if (logs.length === 0) {
+          list.innerHTML = '<span class="text-xs text-slate-500 m-auto">質問が出たらボタンを押して記録できます</span>';
+          return;
+        }
+
+        list.innerHTML = logs.map(item => {
+          if (item.answer === 'YES') {
+            return `<span class="px-2 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-bold">#${item.num} ⭕はい</span>`;
+          } else if (item.answer === 'NO') {
+            return `<span class="px-2 py-0.5 rounded-lg bg-rose-500/20 border border-rose-500/40 text-rose-300 text-xs font-bold">#${item.num} ❌いいえ</span>`;
+          } else {
+            return `<span class="px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-300 text-xs font-bold">#${item.num} ❓不明</span>`;
+          }
+        }).join('');
+        list.scrollTop = list.scrollHeight;
+      }
+
+      onTopicSolved() {
+        if (this.mode === 'online' && !this.isHost) {
+          if (this.hostConn && this.hostConn.open) {
+            this.hostConn.send({ type: 'TOPIC_SOLVED' });
+          }
+          return;
+        }
+
+        this.sound.win();
+        const rem = Math.max(15, Math.ceil((this.state.timerEndAt - Date.now()) / 1000));
+        this.state.lastQuestionRemaining = rem;
+
+        const discussSetting = this.state.settings.discussTime;
+        const discussSec = (discussSetting === 'remaining') ? rem : parseInt(discussSetting, 10);
+
+        this.state.phase = 'DISCUSS';
+        this.state.remainingSeconds = discussSec;
+        this.state.timerEndAt = Date.now() + discussSec * 1000;
+
+        this.broadcastState();
+        this.onPhaseTransitioned('DISCUSS');
+      }
+
+      /* =================================================================
+         PHASE 3: 議論フェーズ
+      ================================================================= */
+      setupDiscussScreen() {
+        const master = this.state.players.find(p => p.role === 'MASTER');
+        document.getElementById('discussTopicDisplay').textContent = this.state.topic;
+        document.getElementById('discussMasterName').textContent = master ? master.name : '-';
+        document.getElementById('discussTotalQ').textContent = this.state.questionLogs.length;
+
+        const mirror = document.getElementById('discussLogMirror');
+        if (this.state.questionLogs.length === 0) {
+          mirror.innerHTML = '<span class="text-xs text-slate-500 m-auto">質問ログなし</span>';
+        } else {
+          mirror.innerHTML = document.getElementById('questionLogList').innerHTML;
+        }
+
+        // オンライン時：ホストのみ「投票へ進む」ボタンを表示（時間切れでも自動遷移）
+        document.getElementById('goToVoteBtn').classList.toggle('hidden', this.mode === 'online' && !this.isHost);
+
+        this.startCountdownTimer('discussTimerDisplay', () => {
+          if (this.isHost) {
+            this.startVotingPhase();
+          }
+        });
+      }
+
+      /* =================================================================
+         PHASE 4: 投票フェーズ
+      ================================================================= */
+      startVotingPhase() {
+        if (this.mode === 'online' && !this.isHost) {
+          if (this.hostConn && this.hostConn.open) {
+            this.hostConn.send({ type: 'START_VOTE' });
+          }
+          return;
+        }
+
+        this.sound.reveal();
+        this.state.players.forEach(p => { p.voteTargetId = null; });
+        this.state.phase = 'VOTE';
+        this.passVoteIndex = 0;
+
+        this.broadcastState();
+        this.onPhaseTransitioned('VOTE');
+      }
+
+      setupVoteScreen() {
+        if (this.mode === 'pass') {
+          document.getElementById('onlineVoteStatusBox').classList.add('hidden');
+          this.showNextPassVoterCover();
+        } else {
+          document.getElementById('passVoteCoverCard').classList.add('hidden');
+          document.getElementById('voteCandidatesBox').classList.remove('hidden');
+          document.getElementById('onlineVoteStatusBox').classList.remove('hidden');
+
+          const me = this.state.players.find(p => p.id === this.myId);
+          document.getElementById('voteVoterTitle').textContent = `${me ? me.name : 'あなた'} の投票`;
+          this.renderVoteCandidates(this.myId);
+          this.updateOnlineVoteStatusUI();
+        }
+      }
+
+      showNextPassVoterCover() {
+        const voter = this.state.players[this.passVoteIndex];
+        document.getElementById('voteVoterTitle').textContent = `投票 (${this.passVoteIndex + 1} / ${this.state.players.length}人目)`;
+        document.getElementById('passNextVoterName').textContent = voter.name;
+        document.getElementById('passVoteCoverCard').classList.remove('hidden');
+        document.getElementById('voteCandidatesBox').classList.add('hidden');
+      }
+
+      revealPassVoteChoices() {
+        this.sound.click();
+        const voter = this.state.players[this.passVoteIndex];
+        document.getElementById('passVoteCoverCard').classList.add('hidden');
+        document.getElementById('voteCandidatesBox').classList.remove('hidden');
+        this.renderVoteCandidates(voter.id);
+      }
+
+      renderVoteCandidates(voterId) {
+        const list = document.getElementById('voteCandidatesList');
+        // マスター以外のプレイヤーが容疑者候補（自分自身への投票もルール上除外して推理しやすく）
+        const suspects = this.state.players.filter(p => p.role !== 'MASTER' && p.id !== voterId);
+        // 3人プレイ等で候補が1人になる場合でもそのまま表示
+        const targets = suspects.length > 0 ? suspects : this.state.players.filter(p => p.role !== 'MASTER');
+
+        list.innerHTML = targets.map(suspect => `
+          <button type="button" onclick="app.castVote('${voterId}', '${suspect.id}')"
+            class="w-full py-3.5 px-4 rounded-2xl bg-slate-900 hover:bg-rose-950/70 active:scale-[0.98] border border-slate-700 hover:border-rose-500 text-left flex items-center justify-between transition cursor-pointer">
+            <span class="font-black text-base text-white">🕵️ ${this.escapeHtml(suspect.name)}</span>
+            <span class="text-xs font-bold text-rose-400">に投票する →</span>
+          </button>
+        `).join('');
+      }
+
+      castVote(voterId, targetId) {
+        this.sound.click();
+
+        if (this.mode === 'pass') {
+          const voter = this.state.players.find(p => p.id === voterId);
+          if (voter) voter.voteTargetId = targetId;
+          this.passVoteIndex++;
+
+          if (this.passVoteIndex < this.state.players.length) {
+            this.showNextPassVoterCover();
+          } else {
+            this.tallyVotesAndFinish();
+          }
+          return;
+        }
+
+        // オンラインモード
+        const me = this.state.players.find(p => p.id === this.myId);
+        if (me) me.voteTargetId = targetId;
+
+        document.getElementById('voteCandidatesBox').innerHTML = `
+          <div class="py-6 text-center space-y-2">
+            <div class="text-3xl">✅</div>
+            <p class="text-base font-black text-emerald-300">投票完了！</p>
+            <p class="text-xs text-slate-400">全員の投票が集まると結果が発表されます...</p>
+          </div>
+        `;
+
+        if (this.isHost) {
+          this.broadcastState();
+          this.checkAllVotesCast();
+        } else if (this.hostConn && this.hostConn.open) {
+          this.hostConn.send({ type: 'CAST_VOTE', targetId });
+        }
+      }
+
+      updateOnlineVoteStatusUI() {
+        const box = document.getElementById('voteStatusChips');
+        if (!box) return;
+        box.innerHTML = this.state.players.map(p => `
+          <span class="px-2.5 py-1 rounded-full text-xs font-bold border ${
+            p.voteTargetId
+              ? 'bg-rose-500/20 border-rose-500/50 text-rose-300'
+              : 'bg-slate-800 border-slate-700 text-slate-400'
+          }">
+            ${p.voteTargetId ? '🗳️ 投票済' : '⏳ 投票中'} ${this.escapeHtml(p.name)}
+          </span>
+        `).join('');
+      }
+
+      checkAllVotesCast() {
+        if (!this.isHost) return;
+        const allVoted = this.state.players.every(p => p.voteTargetId !== null);
+        if (allVoted) {
+          this.tallyVotesAndFinish();
+        } else {
+          this.updateOnlineVoteStatusUI();
+        }
+      }
+
+      /* =================================================================
+         PHASE 5: 集計＆結果発表
+      ================================================================= */
+      finishGameWithTimeout() {
+        const insider = this.state.players.find(p => p.role === 'INSIDER');
+        this.state.result = {
+          outcome: 'TIMEOUT',
+          headline: '時間切れ！全員敗北...',
+          badge: 'TIME UP - ALL LOSE',
+          reason: '制限時間内にお題を当てることができませんでした。庶民もインサイダーも全員敗北です！',
+          insiderName: insider ? insider.name : '-',
+          accusedName: null
+        };
+        this.state.phase = 'RESULT';
+        this.broadcastState();
+        this.onPhaseTransitioned('RESULT');
+      }
+
+      tallyVotesAndFinish() {
+        const voteCounts = new Map();
+        this.state.players.forEach(p => {
+          if (p.voteTargetId) {
+            voteCounts.set(p.voteTargetId, (voteCounts.get(p.voteTargetId) || 0) + 1);
+          }
+        });
+
+        let maxVotes = 0;
+        voteCounts.forEach(cnt => { if (cnt > maxVotes) maxVotes = cnt; });
+
+        const topIds = [];
+        voteCounts.forEach((cnt, id) => { if (cnt === maxVotes) topIds.push(id); });
+
+        const insider = this.state.players.find(p => p.role === 'INSIDER');
+        // 単独最多票がインサイダーだった場合のみ庶民＆マスター勝利（同票逃げ切りルール）
+        const caughtInsider = (topIds.length === 1 && insider && topIds[0] === insider.id);
+
+        if (caughtInsider) {
+          this.state.result = {
+            outcome: 'COMMONS_WIN',
+            headline: '庶民＆マスターの勝利！',
+            badge: 'JUSTICE PREVAILS',
+            reason: `最多 ${maxVotes} 票を集めた「${insider.name}」の正体はインサイダーでした！見事黒幕を暴きました！`,
+            insiderName: insider.name,
+            accusedId: insider.id
+          };
+        } else {
+          const accusedNames = topIds
+            .map(id => this.state.players.find(p => p.id === id)?.name)
+            .filter(Boolean)
+            .join('・');
+          this.state.result = {
+            outcome: 'INSIDER_WIN',
+            headline: 'インサイダーの単独勝利！',
+            badge: 'INSIDER ESCAPED',
+            reason: topIds.length > 1
+              ? `票が割れて同票（${accusedNames}）となり、インサイダー「${insider?.name}」が逃げ切りました！`
+              : `最多票は「${accusedNames}」（無実の庶民）でした！黒幕「${insider?.name}」の完全勝利です！`,
+            insiderName: insider ? insider.name : '-',
+            accusedId: topIds[0] || null
+          };
+        }
+
+        this.state.phase = 'RESULT';
+        this.broadcastState();
+        this.onPhaseTransitioned('RESULT');
+      }
+
+      setupResultScreen() {
+        const res = this.state.result;
+        if (!res) return;
+
+        const hero = document.getElementById('resultHeroCard');
+        const emoji = document.getElementById('resultEmoji');
+        const badge = document.getElementById('resultWinnerBadge');
+        const headline = document.getElementById('resultHeadline');
+
+        hero.classList.remove('border-emerald-500', 'border-rose-500', 'border-slate-500');
+
+        if (res.outcome === 'COMMONS_WIN') {
+          this.sound.win();
+          hero.classList.add('border-emerald-500');
+          emoji.textContent = '🎉';
+          badge.className = 'inline-block px-3 py-1 rounded-full text-xs font-black bg-emerald-500/20 text-emerald-300';
+          headline.className = 'text-2xl sm:text-3xl font-black text-emerald-300';
+        } else if (res.outcome === 'INSIDER_WIN') {
+          this.sound.lose();
+          hero.classList.add('border-rose-500');
+          emoji.textContent = '🕵️';
+          badge.className = 'inline-block px-3 py-1 rounded-full text-xs font-black bg-rose-500/25 text-rose-300';
+          headline.className = 'text-2xl sm:text-3xl font-black text-rose-400';
+        } else {
+          this.sound.lose();
+          hero.classList.add('border-slate-500');
+          emoji.textContent = '⌛';
+          badge.className = 'inline-block px-3 py-1 rounded-full text-xs font-black bg-slate-700 text-slate-300';
+          headline.className = 'text-2xl sm:text-3xl font-black text-slate-200';
+        }
+
+        badge.textContent = res.badge;
+        headline.textContent = res.headline;
+        document.getElementById('resultReasonText').textContent = res.reason;
+        document.getElementById('resultInsiderName').textContent = res.insiderName;
+        document.getElementById('resultTopicName').textContent = this.state.topic;
+
+        // 役職と投票の内訳
+        const list = document.getElementById('resultBreakdownList');
+        list.innerHTML = this.state.players.map(p => {
+          const roleTag = p.role === 'MASTER'
+            ? '<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[11px] font-bold">👑 マスター</span>'
+            : p.role === 'INSIDER'
+            ? '<span class="px-2 py-0.5 rounded bg-rose-500/25 text-rose-300 text-[11px] font-bold">🕵️ インサイダー</span>'
+            : '<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[11px] font-bold">🧑 庶民</span>';
+
+          const votedTarget = this.state.players.find(t => t.id === p.voteTargetId);
+          const voteText = votedTarget ? `→ ${this.escapeHtml(votedTarget.name)} に投票` : '';
+
+          return `
+            <div class="flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-slate-900/90 border border-slate-800 text-xs sm:text-sm">
+              <div class="flex items-center gap-2 min-w-0">
+                ${roleTag}
+                <span class="font-bold text-white truncate">${this.escapeHtml(p.name)}</span>
+              </div>
+              <span class="text-[11px] text-slate-400 shrink-0">${voteText}</span>
+            </div>
+          `;
+        }).join('');
+      }
+
+      returnToLobbyAfterResult() {
+        this.sound.click();
+        if (this.mode === 'online' && !this.isHost) {
+          this.toast('ホストが次のゲームを開始するのを待っています', 'info');
+          this.state.phase = 'LOBBY';
+          this.onPhaseTransitioned('LOBBY');
+          return;
+        }
+        this.state.phase = 'LOBBY';
+        this.broadcastState();
+        this.onPhaseTransitioned('LOBBY');
+      }
+
+      /* =================================================================
+         カウントダウンタイマー管理
+      ================================================================= */
+      startCountdownTimer(displayElementId, onExpire) {
+        this.stopTimer();
+        const el = document.getElementById(displayElementId);
+        el.classList.remove('timer-urgent');
+
+        const update = () => {
+          const remMs = Math.max(0, this.state.timerEndAt - Date.now());
+          const remSec = Math.ceil(remMs / 1000);
+          const mins = String(Math.floor(remSec / 60)).padStart(2, '0');
+          const secs = String(remSec % 60).padStart(2, '0');
+          el.textContent = `${mins}:${secs}`;
+
+          if (remSec <= 15 && remSec > 0) {
+            el.classList.add('timer-urgent');
+            if (this.lastTickSec !== remSec) {
+              this.lastTickSec = remSec;
+              this.sound.tick();
+            }
+          }
+
+          if (remMs <= 0) {
+            this.stopTimer();
+            if (onExpire) onExpire();
+          }
+        };
+
+        update();
+        this.timerInterval = setInterval(update, 250);
+      }
+
+      stopTimer() {
+        if (this.timerInterval) {
+          clearInterval(this.timerInterval);
+          this.timerInterval = null;
+        }
+      }
+
+      /* =================================================================
+         画面遷移・共有・ユーティリティ
+      ================================================================= */
+      showScreen(id) {
+        const screens = [
+          'homeScreen', 'lobbyScreen', 'rolePhaseScreen',
+          'questionPhaseScreen', 'discussPhaseScreen', 'votePhaseScreen', 'resultPhaseScreen'
+        ];
+        screens.forEach(s => {
+          const el = document.getElementById(s);
+          if (!el) return;
+          el.classList.toggle('hidden', s !== id);
+        });
+        window.scrollTo(0, 0);
+      }
+
+      copyRoomId() {
+        this.copyText(this.roomId, `ルームID「${this.roomId}」をコピーしました！`);
+      }
+
+      copyShareUrl() {
+        const url = new URL(window.location.href);
+        url.searchParams.set('room', this.roomId);
+        this.copyText(url.toString(), '招待URLをコピーしました！LINE等で送れます');
+      }
+
+      copyText(str, msg) {
+        const ta = document.createElement('textarea');
+        ta.value = str;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          this.toast(msg, 'success');
+        } catch (e) {
+          this.toast('コピーに失敗しました', 'error');
+        }
+        document.body.removeChild(ta);
+      }
+
+      leaveLobby() {
+        this.stopTimer();
+        this.cleanupPeer();
+        this.mode = null;
+        this.showScreen('homeScreen');
+      }
+
+      confirmExitToHome() {
+        if (!document.getElementById('homeScreen').classList.contains('hidden')) return;
+        const modal = document.getElementById('confirmModal');
+        modal.classList.remove('hidden');
+        document.getElementById('confirmCancelBtn').onclick = () => modal.classList.add('hidden');
+        document.getElementById('confirmOkBtn').onclick = () => {
+          modal.classList.add('hidden');
+          this.leaveLobby();
+        };
+      }
+
+      cleanupPeer() {
+        if (this.hostConn) {
+          try { this.hostConn.close(); } catch (e) {}
+          this.hostConn = null;
+        }
+        this.guestConns.forEach(c => { try { c.close(); } catch (e) {} });
+        this.guestConns.clear();
+        if (this.peer) {
+          try { this.peer.destroy(); } catch (e) {}
+          this.peer = null;
+        }
+      }
+
+      toggleSound() {
+        this.sound.muted = !this.sound.muted;
+        document.getElementById('soundIcon').textContent = this.sound.muted ? '🔇' : '🔊';
+        if (!this.sound.muted) this.sound.click();
+      }
+
+      openRulesModal() {
+        document.getElementById('rulesModal').classList.remove('hidden');
+      }
+
+      closeRulesModal() {
+        document.getElementById('rulesModal').classList.add('hidden');
+      }
+
+      escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      toast(message, type = 'info') {
+        const container = document.getElementById('toastContainer');
+        const el = document.createElement('div');
+        const styles = {
+          info: 'bg-slate-900 text-slate-100 border-slate-700',
+          success: 'bg-emerald-900 text-emerald-100 border-emerald-500/60',
+          error: 'bg-rose-950 text-rose-100 border-rose-500/60'
+        };
+        el.className = `toast-anim px-4 py-3 rounded-2xl border shadow-2xl text-xs sm:text-sm font-bold pointer-events-auto ${styles[type] || styles.info}`;
+        el.textContent = message;
+        container.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          el.style.transition = 'opacity 0.25s';
+          setTimeout(() => el.remove(), 260);
+        }, 3200);
+      }
+    }
+
+    let app;
+    function bootInsider() {
+      if (!app) {
+        app = new InsiderApp();
+        window.app = app;
+      }
+    }
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', bootInsider);
+    } else {
+      bootInsider();
+    }
+  </script>
+</body>
+</html>
